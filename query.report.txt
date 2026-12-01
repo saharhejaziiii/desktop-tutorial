@@ -1,0 +1,232 @@
+WITH NORMALPROMOTIONDEF AS (SELECT SDM.MODIFIED_DOCUMENT_ITEM_ID,
+                                   SUM(SDM.APPROVED_CALCULATED) AS PROMOTIONVALUE
+      FROM SCM_DOCUMENT_MODIFIER SDM
+        JOIN SCM_MODIFIER SM
+          ON SDM.MODIFIER_ID = SM.MODIFIER_ID
+
+        JOIN (SELECT ODC.DOCUMENT_CONNECTION_ID
+              FROM ORCA_DOCUMENT_CONNECTION ODC
+              WHERE ODC.DOCUMENT_TYPE_ID = 16118
+                AND ODC.DOCUMENT_RESERVE_CATALOG3_ID IN (11295400, 11295401)) REWARD
+          ON REWARD.DOCUMENT_CONNECTION_ID = SDM.DOCUMENT_RESERVE_NUMBER2
+        JOIN SCM_TRADE_VOUCHER STV
+          ON SDM.MODIFIED_DOCUMENT_ID = STV.TRADE_VOUCHER_ID
+      WHERE SDM.MODIFIED_DOCUMENT_ITEM_NAME = 'TrdVoucherGoodsItem'
+        AND SM.DOCUMENT_MAIN_GROUP_TREE_ID = 1830201
+        AND STV.DOCUMENT_TYPE_ID IN (1481, 1487, 1488, 9143)
+        AND STV.SUB_STATUS_ID IN (15859, 15795, 15810, 15800, 17537, 11464, 11496, 9957, 15836,
+        19465, 11463, 11541, 11503, 15809, 12986, 14910, 14117, 12421, 9956, 12142, 13005, 11504, 12784,
+        813617, 18617, 18577, 13009, 12984, 12422, 19461, 14185, 12985, 12423, 17081, 15079, 19477, 19464,
+        19478, 813637, 19460, 11468, 11497, 11681, 16350)
+        <#if DocumentDate1?exists> AND STV.DOCUMENT_DATE>=':DocumentDate1' </#if>
+        <#if DocumentDate2?exists> AND STV.DOCUMENT_DATE<=':DocumentDate2' </#if> 
+        <#if OperationUnitId?exists> AND STV.DOCUMENT_OPERATION_UNIT_ID IN (':OperationUnitId') </#if>
+
+      GROUP BY SDM.MODIFIED_DOCUMENT_ITEM_ID)
+
+
+
+
+SELECT A.*
+  FROM (SELECT op.PERSON_ID,
+               VISITOR.FIRST_NAME_FA || ' ' || VISITOR.LAST_NAME AS VISITOR_NAME,
+               SUPERVISOR.PERSON_ID AS SUPERVISOR_ID,
+               SUPERVISOR.FIRST_NAME_FA || ' ' || SUPERVISOR.LAST_NAME AS SUPERVISOR_NAME,
+               ROUTE_VISITOR.FIRST_NAME_FA || ' ' || ROUTE_VISITOR.LAST_NAME AS ROUTE_VISITOR_NAME,
+               ROUTE_SUPERVISOR.FIRST_NAME_FA || ' ' || ROUTE_SUPERVISOR.LAST_NAME AS ROUTE_SUPERVISOR_NAME,
+               HOC.TITLE AS OPERATION_UNIT,
+               MDD.DATE_P AS DOCUMENT_DATE,
+               MDD.DATE_P_DAY,
+               MDD.DATE_P_MONTH_ID,
+               NVL(SALE.ORDERCOUNT, 0) AS ORDERCOUNT,
+               SALE.SUMNETPRICE,
+               SALE.SUMAMOUNT,
+               SALE.NETAMOUNT_INTARGET,
+               SALE.COUNTCUSTOMER,
+               NEWCUSTOMERS.CountNewCustomer,
+               ROUND(SALE.COUNTITEM / SALE.ORDERCOUNT, 0) AS AVERAGECOUNT,
+               GOODSGROUPSALE.COUNTLEVEL2GROUP,
+               SALE_ORG.LEVEL_4_DOCUMENT_OWNER_ID AS BRANCHMNGRCHANELSALE_ID,
+               SALE_ORG.LEVEL_3_DOCUMENT_OWNER_ID AS ZONEMNGRCHANELSALE_ID,
+               SALE_ORG.LAST_DOCUMENT_OWNER_ID AS ROUTE_VISITOR_ID,
+               SALE_ORG.LEVEL_5_DOCUMENT_OWNER_ID AS ROUTE_SUPERVISOR_ID,
+               SALE_ORG.TEL_EXPERTS,
+               HPPJ.OPERATION_UNIT_ID AS PERSON_OPERATION_UNIT_ID,
+               CASE WHEN NVL(ME.FORMAL_HOLIDAYS, 0) = 1 OR
+                   NVL(ME.IN_FORMAL_HOLIDAYS, 0) = 1 THEN 1 ELSE 0 END AS IS_HOLIDAY
+        FROM ORCA_PERSON OP
+          JOIN (SELECT
+              DISTINCT RCSI.LAST_DOCUMENT_OWNER_ID,
+                       RCSI.LEVEL_4_DOCUMENT_OWNER_ID,
+                       RCSI.LEVEL_3_DOCUMENT_OWNER_ID,
+                       RCSI.LEVEL_5_DOCUMENT_OWNER_ID,
+                       RCSI.TEL_EXPERTS
+                FROM RPT_CHANNEL_SALE_INFO RCSI
+                  JOIN BUD_BUDGET_TREE BBT
+                    ON RCSI.LAST_BUDGET_TREE_ID = BBT.BUDGET_TREE_ID
+                WHERE BBT.SUB_STATUS_ID <> 817197
+               AND NVL(bbt.document_reserve_checkbox4, 0)=0) SALE_ORG
+            ON SALE_ORG.LAST_DOCUMENT_OWNER_ID = OP.PERSON_ID
+            <#if PersonId?exists> AND OP.PERSON_ID = :PersonId </#if>
+
+          JOIN (SELECT A.PERSON_ID,
+                       A.OPERATION_UNIT_ID
+                FROM (SELECT PPJOB.PERSON_ID,
+                             PPJOB.OPERATION_UNIT_ID,
+                             ROW_NUMBER() OVER (PARTITION BY PPJOB.PERSON_ID, PPJOB.OPERATION_UNIT_ID ORDER BY PPJOB.PERSON_POST_JOB_ID DESC) AS RECNO
+                      FROM HRM_PERSON_POST_JOB PPJOB
+                      WHERE PPJOB.CORPORATION_ID = 1860100
+                        <#if PersonId?exists> AND PPJOB.PERSON_ID = :PersonId </#if>
+                        <#if OperationUnitId?exists> AND PPJOB.OPERATION_UNIT_ID IN (':OperationUnitId') </#if>) A
+                WHERE A.RECNO = 1
+                  <#if OperationUnitId?exists> AND A.OPERATION_UNIT_ID IN (':OperationUnitId') </#if>) HPPJ
+        ON SALE_ORG.LAST_DOCUMENT_OWNER_ID = HPPJ.PERSON_ID
+        
+          LEFT JOIN HRM_ORGANIZATION_CHART HOC
+            ON HOC.ORGANIZATION_CHART_ID = HPPJ.OPERATION_UNIT_ID
+          JOIN MSD_DATE_DIMENSION MDD
+            ON 1 = 1
+            <#if DocumentDate1?exists> AND MDD.DATE_P>=':DocumentDate1' </#if>
+            <#if DocumentDate2?exists> AND MDD.DATE_P<=':DocumentDate2' </#if> 
+          LEFT JOIN MSD_EVENT ME
+            ON ME.FROM_DATE = MDD.DATE_P
+            AND ME.DOCUMENT_TYPE_ID = 982
+          LEFT JOIN ORCA_PERSON ROUTE_VISITOR
+            ON ROUTE_VISITOR.PERSON_ID = SALE_ORG.LAST_DOCUMENT_OWNER_ID
+
+          LEFT JOIN ORCA_PERSON ROUTE_SUPERVISOR
+            ON ROUTE_SUPERVISOR.PERSON_ID = SALE_ORG.LEVEL_5_DOCUMENT_OWNER_ID
+
+          LEFT JOIN (SELECT V.DOCUMENT_OWNER_ID AS VISITORID,
+                            V.RESERVE_PERSON_ID AS SUPERVISOR_ID,
+                            V.DOCUMENT_DATE,
+                            V.DOCUMENT_OPERATION_UNIT_ID,
+                            RVBPI.BRANCHMNGRCHANELSALE_ID,
+                            RVBPI.ZONEMNGRCHANELSALE_ID,
+                            RVBPI.PRESENCE_VISITOR_ID AS ROUTE_VISITOR_ID,
+                            RVBPI.SALE_SUPERVISOR_ID AS ROUTE_SUPERVISOR_ID,
+                            RVBPI.TEL_EXPERTS,
+                            COUNT(V.TRADE_VOUCHER_ID) AS ORDERCOUNT,
+                            SUM(V.NET_PRICE) AS SUMNETPRICE,
+                            SUM(SALEITEMS.AMOUNT) AS SUMAMOUNT,
+                            SUM(SALEITEMS.NETAMOUNT_INTARGET) AS NETAMOUNT_INTARGET,
+                            COUNT(DISTINCT V.BUSINESS_PARTNER_ID) AS COUNTCUSTOMER,
+                            SUM(SALEITEMS.COUNTITEM) AS COUNTITEM
+                FROM SCM_TRADE_VOUCHER V
+                  JOIN (SELECT ITEMS.TRADE_VOUCHER_ID,
+                               SUM(ITEMS.AMOUNT) AS AMOUNT,
+                               SUM(CASE WHEN NORMALPROMOTIONDEF.MODIFIED_DOCUMENT_ITEM_ID IS NOT NULL THEN CASE WHEN ITEMS.MAIN_UNIT_MAIN_CURRENCY_AMOUNT <> 0 THEN ROUND((ITEMS.MAIN_AMOUNT - (NVL(NORMALPROMOTIONDEF.PROMOTIONVALUE, 0) / ITEMS.MAIN_UNIT_MAIN_CURRENCY_AMOUNT)) / NVL(MG.GOODS_LENGTH, 1), 2) ELSE 0 END ELSE ROUND(ITEMS.MAIN_AMOUNT / NVL(MG.GOODS_LENGTH, 1), 2) END)
+                               AS NETAMOUNT_INTARGET,
+                               COUNT(ITEMS.TRD_VOUCHER_GOODS_ITEM_ID) AS COUNTITEM
+                        FROM SCM_TRD_VOUCHER_GOODS_ITEM ITEMS
+                          JOIN SCM_TRADE_VOUCHER STV
+                            ON ITEMS.TRADE_VOUCHER_ID = STV.TRADE_VOUCHER_ID
+                          JOIN MSD_GOODS MG
+                            ON ITEMS.GOODS_ID = MG.GOODS_ID
+                          LEFT JOIN NORMALPROMOTIONDEF
+                            ON ITEMS.TRD_VOUCHER_GOODS_ITEM_ID = NORMALPROMOTIONDEF.MODIFIED_DOCUMENT_ITEM_ID
+                        WHERE STV.DOCUMENT_TYPE_ID IN (1481, 1487, 1488, 9143)
+                          AND STV.SUB_STATUS_ID IN (15859, 15795, 15810, 15800, 17537, 11464, 11496, 9957, 15836,
+                          19465, 11463, 11541, 11503, 15809, 12986, 14910, 14117, 12421, 9956, 12142, 13005, 11504, 12784,
+                          813617, 18617, 18577, 13009, 12984, 12422, 19461, 14185, 12985, 12423, 17081, 15079, 19477, 19464,
+                          19478, 813637, 19460, 11468, 11497, 11681, 16350)
+                          <#if DocumentDate1?exists> AND STV.DOCUMENT_DATE>=':DocumentDate1' </#if>
+                          <#if DocumentDate2?exists> AND STV.DOCUMENT_DATE<=':DocumentDate2' </#if> 
+                          <#if OperationUnitId?exists> AND STV.DOCUMENT_OPERATION_UNIT_ID IN (':OperationUnitId') </#if>
+                        GROUP BY ITEMS.TRADE_VOUCHER_ID) SALEITEMS
+                    ON V.TRADE_VOUCHER_ID = SALEITEMS.TRADE_VOUCHER_ID
+                  JOIN RPT_VW_BUSINESS_PARTNER_INFO RVBPI
+                    ON RVBPI.BUSINESS_PARTNER_ID = V.BUSINESS_PARTNER_ID
+                WHERE V.DOCUMENT_TYPE_ID IN (1481, 1487, 1488, 9143)
+                  AND V.SUB_STATUS_ID IN (15859, 15795, 15810, 15800, 17537, 11464, 11496, 9957, 15836,
+                  19465, 11463, 11541, 11503, 15809, 12986, 14910, 14117, 12421, 9956, 12142, 13005, 11504, 12784,
+                  813617, 18617, 18577, 13009, 12984, 12422, 19461, 14185, 12985, 12423, 17081, 15079, 19477, 19464,
+                  19478, 813637, 19460, 11468, 11497, 11681, 16350)
+                  <#if DocumentDate1?exists> AND V.DOCUMENT_DATE>=':DocumentDate1' </#if>
+                  <#if DocumentDate2?exists> AND V.DOCUMENT_DATE<=':DocumentDate2' </#if> 
+                  <#if OperationUnitId?exists> AND V.DOCUMENT_OPERATION_UNIT_ID IN (':OperationUnitId') </#if>
+                GROUP BY V.DOCUMENT_OWNER_ID,
+                         V.RESERVE_PERSON_ID,
+                         V.DOCUMENT_DATE,
+                         V.DOCUMENT_OPERATION_UNIT_ID,
+                         RVBPI.BRANCHMNGRCHANELSALE_ID,
+                         RVBPI.ZONEMNGRCHANELSALE_ID,
+                         RVBPI.PRESENCE_VISITOR_ID,
+                         RVBPI.SALE_SUPERVISOR_ID,
+                         RVBPI.TEL_EXPERTS) SALE
+            ON SALE_ORG.LAST_DOCUMENT_OWNER_ID = SALE.ROUTE_VISITOR_ID
+            AND SALE.DOCUMENT_DATE = MDD.DATE_P
+
+
+
+
+          LEFT JOIN ORCA_PERSON SUPERVISOR
+            ON SUPERVISOR.PERSON_ID = SALE.SUPERVISOR_ID
+          LEFT JOIN ORCA_PERSON VISITOR
+            ON VISITOR.PERSON_ID = SALE.VISITORID
+
+
+
+
+          LEFT JOIN (SELECT COUNT(DISTINCT B.BUSINESS_PARTNER_ID) AS COUNTNEWCUSTOMER,
+                            B.VISITORID,
+                            B.DOCUMENT_DATE
+                FROM (SELECT A.BUSINESS_PARTNER_ID,
+                             A.TRADE_VOUCHER_ID,
+                             A.DOCUMENT_OPERATION_UNIT_ID,
+                             A.DOCUMENT_DATE,
+                             A.VISITORID
+                      FROM (SELECT MBP.BUSINESS_PARTNER_ID,
+                                   MBP.CODE AS BP_CODE,
+                                   STV.DOCUMENT_DATE,
+                                   STV.TRADE_VOUCHER_ID,
+                                   STV.DOCUMENT_OPERATION_UNIT_ID,
+                                   PP.PROJECT_MANAGER_ID AS VISITORID,
+                                   ROW_NUMBER() OVER (PARTITION BY MBP.BUSINESS_PARTNER_ID ORDER BY STV.TRADE_VOUCHER_ID) AS RECNO
+                            FROM MSD_BUSINESS_PARTNER MBP
+                              JOIN PM_PROJECT PP
+                                ON MBP.DOCUMENT_PROJECT_ID = PP.PROJECT_ID
+                                AND PP.DOCUMENT_TYPE_ID = 9124
+                              JOIN SCM_TRADE_VOUCHER STV
+                                ON MBP.BUSINESS_PARTNER_ID = STV.BUSINESS_PARTNER_ID
+                                AND STV.DOCUMENT_TYPE_ID IN (1481, 1487, 1488, 9143)
+                                AND STV.SUB_STATUS_ID IN (15859, 15795, 15810, 15800, 17537, 11464, 11496, 9957, 15836,
+                                19465, 11463, 11541, 11503, 15809, 12986, 14910, 14117, 12421, 9956, 12142, 13005, 11504, 12784,
+                                813617, 18617, 18577, 13009, 12984, 12422, 19461, 14185, 12985, 12423, 17081, 15079, 19477, 19464,
+                                19478, 813637, 19460, 11468, 11497, 11681, 16350)
+                            WHERE MBP.DOCUMENT_TYPE_ID = 9122) A
+                      WHERE A.RECNO = 1) B
+                WHERE 1 = 1
+                  <#if OperationUnitId?exists> AND B.DOCUMENT_OPERATION_UNIT_ID IN (':OperationUnitId') </#if>
+                GROUP BY B.VISITORID,
+                         B.DOCUMENT_DATE) NEWCUSTOMERS
+            ON SALE_ORG.LAST_DOCUMENT_OWNER_ID = NEWCUSTOMERS.VISITORID
+            AND MDD.DATE_P = NEWCUSTOMERS.DOCUMENT_DATE
+
+          LEFT JOIN (SELECT BPARTNER.PRESENCE_VISITOR_ID AS VISITORID,
+                            V.DOCUMENT_DATE,
+                            COUNT(DISTINCT ITEMS.GOODS_ID) AS COUNTLEVEL2GROUP
+                FROM SCM_TRD_VOUCHER_GOODS_ITEM ITEMS
+                  JOIN SCM_TRADE_VOUCHER V
+                    ON ITEMS.TRADE_VOUCHER_ID = V.TRADE_VOUCHER_ID
+                  JOIN RPT_VW_BUSINESS_PARTNER_INFO BPARTNER
+                    ON BPARTNER.BUSINESS_PARTNER_ID = V.BUSINESS_PARTNER_ID
+                WHERE V.DOCUMENT_TYPE_ID IN (1481, 1487, 1488, 9143)
+                  AND V.SUB_STATUS_ID IN (15859, 15795, 15810, 15800, 17537, 11464, 11496, 9957, 15836,
+                  19465, 11463, 11541, 11503, 15809, 12986, 14910, 14117, 12421, 9956, 12142, 13005, 11504, 12784,
+                  813617, 18617, 18577, 13009, 12984, 12422, 19461, 14185, 12985, 12423, 17081, 15079, 19477, 19464,
+                  19478, 813637, 19460, 11468, 11497, 11681, 16350)
+                  <#if DocumentDate1?exists> AND V.DOCUMENT_DATE>=':DocumentDate1' </#if>
+                  <#if DocumentDate2?exists> AND V.DOCUMENT_DATE<=':DocumentDate2' </#if>  
+                  <#if OperationUnitId?exists> AND V.DOCUMENT_OPERATION_UNIT_ID IN (':OperationUnitId') </#if>
+                GROUP BY BPARTNER.PRESENCE_VISITOR_ID,
+                         V.DOCUMENT_DATE) GOODSGROUPSALE
+            ON GOODSGROUPSALE.VISITORID = SALE_ORG.LAST_DOCUMENT_OWNER_ID
+            AND GOODSGROUPSALE.DOCUMENT_DATE = MDD.DATE_P) A
+
+
+  WHERE A.PERSON_ID > -1
+    <#if OperationUnitId?exists> AND A.Person_Operation_Unit_id IN (':OperationUnitId') </#if>
+  <#if PersonId?exists> AND A.PERSON_ID = :PersonId </#if>
+  ORDER BY A.DOCUMENT_DATE DESC,
+           A.Route_Visitor_Name
